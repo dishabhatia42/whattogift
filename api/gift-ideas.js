@@ -85,6 +85,18 @@ const tooSmall = (i) => SINGLE.test(`${i.title || i.name || ""}`) && !giftForm(i
 const diwaliFloor = (range) => (range.max <= 1000 ? 500 : 900);
 // Festive ranges include clothes and jewellery; those aren't what people give at Diwali.
 const WEARABLE = /\b(kurtas?|sarees?|sari|dress(es)?|shirts?|tops?|dupattas?|lehengas?|skirts?|pants|trousers|jackets?|cufflinks?|pocket squares?|scarf|scarves|stoles?|shoes?|juttis?|socks)\b/i;
+// Books are personal (taste, what they've read), so for these occasions a book is suggested only
+// when the shopper picked Books or typed a reading interest. Book-themed gifts (a book lamp,
+// bookends, a book nook kit) aren't books and still show.
+const NO_BOOK_OCCASIONS = new Set(["wedding", "anniversary", "secretsanta", "diwali"]);
+const BOOKISH_KIND = /\b(books?|novels?|paperbacks?|hardcovers?|hardbacks?|graphic novels?|comics?|fiction|non-fiction|biograph(y|ies)|memoirs?|poetry)\b/i;
+const NOT_A_BOOK = /\b(book ?nooks?|bookends?|book ?lamps?|book ?lights?|book ?holders?|book ?stands?|book ?lovers?|booklovers?|book ?marks?|book ?sleeves?|book ?covers?|colou?ring books?|sticker books?|activity books?|photo ?books?|log ?books?|notebooks?|journals?|planners?|diar(y|ies)|tote)\b/i;
+const isBook = (i, label) => {
+  const name = `${i.title || i.name || ""}`;
+  if (NOT_A_BOOK.test(name)) return false;
+  return label?.cat === "books" || BOOKISH_KIND.test(`${i.type || ""} ${(i.tags || []).join(" ")}`) || /\b(paperback|hardcover|hardback|a novel)\b/i.test(name);
+};
+const wantsBooks = (tags) => tags.some((t) => /\b(books?|reading|reader|novels?|fiction|poetry|bookworm)\b/i.test(t));
 const isStationery = (i) => STATIONERY.test(`${i.title || i.name || ""} ${i.type || ""}`);
 export const isFestive = (i) => !!i.festive || FESTIVE.test(`${i.title || i.name || ""} ${i.type || ""} ${(i.tags || []).join(" ")} ${i.blurb || i.note || ""}`);
 // Shopping for yourself changes what makes a good pick and who the words speak to.
@@ -342,6 +354,7 @@ export async function buildShortlist({ recipient, occasion, tags, range, variant
   const inRange = (price) => price >= Math.max(range.min, floor) && price <= range.max;
   // Diwali: no stationery unless they picked "Journals & stationery".
   const noStationery = diwali && !tags.some((t) => /stationery|journal/i.test(t));
+  const noBooks = NO_BOOK_OCCASIONS.has(occasion) && !wantsBooks(tags);
   // Diwali with no interests named: only Diwali gifts (sweets, chocolates, crockery, glassware,
   // torans, candles and lights, cards and games, festive ranges), never a ring or a face serum.
   const strictDiwali = diwali && !tags.length;
@@ -355,7 +368,7 @@ export async function buildShortlist({ recipient, occasion, tags, range, variant
     // (Your festive picks only need to be within the budget; the festive price floor is for brand products.)
     .filter((p) => p.image && (p.priceNum == null || (p.festive ? p.priceNum >= range.min && p.priceNum <= range.max : inRange(p.priceNum))) && !seen.has(`o-${p.id}`))
     .filter((p) => p.festive || !scorer || score({ title: p.name, tags: p.tags, blurb: `${p.note} ${p.line || ""}` }) >= 1)
-    .filter((p) => !(noStationery && isStationery({ title: p.name })) && !(diwali && tooSmall({ title: p.name })))
+    .filter((p) => !(noStationery && isStationery({ title: p.name })) && !(diwali && tooSmall({ title: p.name })) && !(noBooks && isBook({ name: p.name, tags: p.tags })))
     // Diwali with no interests named: your picks too must be Diwali gifts or ticked for Diwali (a ring isn't).
     .filter((p) => !strictDiwali || p.occasions.includes("diwali") || lovedAtDiwali({ title: p.name, tags: p.tags }))
     // Your own picks follow the same him/her rule as brand products (a ring for "him" is left out).
@@ -373,7 +386,7 @@ export async function buildShortlist({ recipient, occasion, tags, range, variant
   // labelled for the other gender is left out. Products not labelled yet are kept, as before.
   const labelOf = (i) => labels[i.id];
   const fitsLabel = (i) => { const l = labelOf(i); return !l || (l.gift && (!gender || l.who === "anyone" || l.who === gender)); };
-  let items = catalog.items.filter((i) => fitsLabel(i) && !isChore(i) && inRange(i.price) && !seen.has(i.id) && !(lean && wrongFit(i, gender, lean)) && fitsCity(i, city) && (!expOnly || isExperience(i)) && !(noStationery && isStationery(i)) && !((diwali || season) && tooSmall(i)) && !(season && labelOf(i) && labelOf(i).q <= 2));
+  let items = catalog.items.filter((i) => fitsLabel(i) && !isChore(i) && !(noBooks && isBook(i, labelOf(i))) && inRange(i.price) && !seen.has(i.id) && !(lean && wrongFit(i, gender, lean)) && fitsCity(i, city) && (!expOnly || isExperience(i)) && !(noStationery && isStationery(i)) && !((diwali || season) && tooSmall(i)) && !(season && labelOf(i) && labelOf(i).q <= 2));
   if (strictDiwali) items = items.filter((i) => lovedAtDiwali(i) || (isFestive(i) && !WEARABLE.test(`${i.title} ${i.type}`) && !isJewellery(i)));
 
   // Interest matches first, then a fair share of every brand, so a big shop can't drown the rest.
