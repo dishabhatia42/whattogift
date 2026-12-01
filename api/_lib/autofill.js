@@ -37,22 +37,29 @@ const SYSTEM = `You catalogue products for an Indian gift-finder site. From the 
 - recipients: who it suits, from the allowed list. Use [] if it suits almost anyone.
 - occasions: from the allowed list. Use [] if it works for any occasion (most products).
 - check: one short sentence naming anything you guessed or couldn't confirm, or "" if all came from the page.
-Never invent a price. If the page details are missing, work from the words in the link and say so in check.`;
+Never invent a price. If the page details are missing, work from the words in the link and say so in check.
+For a book: name is "<Title> by <Author>". Tags must include "books", then its genre and themes the way a shopper would put them (e.g. travel, food, memoir, cooking, fantasy, self-help, business, poetry, history), using the subjects given and what you know of the book. The note says who'd love reading it.`;
 
 export async function autofill(rawUrl) {
   const pasted = safeProductUrl(rawUrl);
   if (!pasted) throw new UserError("Paste a full https:// product link.");
   const url = await expandShortLink(pasted); // amzn.in/… share links -> the real product page
 
-  const page = await readPage(url);
-  const details = page
+  const [page, book] = await Promise.all([readPage(url), bookLookup(url)]);
+  const details = (book ? [
+    `This is a book (details from Open Library).`,
+    `Book title: ${book.title}${book.subtitle ? `: ${book.subtitle}` : ""}`,
+    book.authors && `Author: ${book.authors}`,
+    book.subjects && `Subjects: ${book.subjects}`,
+    book.year && `Published: ${book.year}`,
+  ].filter(Boolean).join("\n") + "\n" : "") + (page
     ? [
         page.title && `Title: ${page.title}`,
         page.description && `Description: ${page.description}`,
         page.price && `Price on page: ${page.price}`,
         page.text && `Page text (excerpt): ${page.text}`,
       ].filter(Boolean).join("\n")
-    : "The page couldn't be read (the store blocked it or it needs a browser).";
+    : "The page couldn't be read (the store blocked it or it needs a browser).");
 
   // If the AI can't run (e.g. credits ran out), still fill in what the store page says.
   let data, aiProblem = "";
@@ -69,14 +76,15 @@ export async function autofill(rawUrl) {
   } catch (err) {
     console.error(err);
     aiProblem = aiTrouble(err);
-    if (!page?.title) throw new UserError(`${aiProblem} The page couldn't be read either, so please fill this one in by hand.`);
-    data = { name: page.title.slice(0, 120), note: "", price: "", tags: [], recipients: [], occasions: [], check: "" };
+    if (!page?.title && !book) throw new UserError(`${aiProblem} The page couldn't be read either, so please fill this one in by hand.`);
+    data = { name: (book ? `${book.title}${book.authors ? ` by ${book.authors}` : ""}` : page.title).slice(0, 120), note: "", price: "", tags: book ? ["books"] : [], recipients: [], occasions: [], check: "" };
   }
 
   // Keep a copy of the photo so it doesn't vanish if the store changes its image links. Tries
   // each photo the page offers (the product's own first, logos last) until one copies.
   let image = "", photoNote = "";
-  const photos = page?.images?.length ? page.images : await shopifyImages(url);
+  // A book's cover comes first (Amazon pages can't be read from a server).
+  const photos = [...(book?.cover ? [book.cover] : []), ...(page?.images?.length ? page.images : await shopifyImages(url))];
   for (const src of photos.slice(0, 5)) { image = await copyImage(src, url); if (image) break; }
   if (!image) photoNote = page ? "Couldn't copy a photo from the page; please add one." : "";
 
@@ -89,13 +97,43 @@ export async function autofill(rawUrl) {
     recipients: data.recipients,
     occasions: data.occasions,
     image,
-    check: [aiProblem
+    check: [book && isAmazonLink(url) ? "Book details and cover came from Open Library. Amazon doesn't let other sites read its prices, so type the paperback price yourself if you want it to count for budgets (Amazon's rules mean it's never shown on the site)." : "", aiProblem
       ? `${aiProblem} Name, price and photo came from the store page; add the description, keywords and who it's for yourself.`
-      : page ? data.check : `Couldn't open the page (the store blocks automatic visits), so this is a best guess from the link; please add the photo yourself. ${data.check}`.trim(), photoNote].filter(Boolean).join(" "),
+      : page || book ? data.check : `Couldn't open the page (the store blocks automatic visits), so this is a best guess from the link; please add the photo yourself. ${data.check}`.trim(), photoNote].filter(Boolean).join(" "),
   };
 }
 
 export class UserError extends Error {}
+
+// Books: an ISBN in the link (Amazon's /dp/ code is the ISBN-10 for most books) is looked up in
+// Open Library, a free public book catalogue, for the title, author, genres and cover.
+const isAmazonLink = (url) => { try { return /(^|\.)amazon\.(in|com)$/i.test(new URL(url).hostname); } catch { return false; } };
+function isbnOf(url) {
+  const path = decodeURIComponent(new URL(url).pathname);
+  const amazon = isAmazonLink(url) && path.match(/\/(?:dp|gp\/product)\/(\d{9}[\dX])(?:[/?]|$)/i);
+  if (amazon) return amazon[1].toUpperCase();
+  return path.match(/(?:^|[^\d])(97[89]\d{10})(?:[^\d]|$)/)?.[1] || null;
+}
+async function bookLookup(url) {
+  try {
+    const isbn = isbnOf(url);
+    if (!isbn) return null;
+    const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const b = (await res.json())[`ISBN:${isbn}`];
+    if (!b?.title) return null;
+    return {
+      title: String(b.title).slice(0, 150),
+      subtitle: b.subtitle ? String(b.subtitle).slice(0, 150) : "",
+      authors: (b.authors || []).map((a) => a.name).filter(Boolean).slice(0, 3).join(", "),
+      subjects: (b.subjects || []).map((x) => x.name).filter(Boolean).slice(0, 15).join(", "),
+      year: b.publish_date ? String(b.publish_date).slice(0, 20) : "",
+      cover: b.cover?.large || b.cover?.medium || `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`,
+    };
+  } catch {
+    return null;
+  }
+}
 
 // A plain-English reason the AI step failed, for the admin screen.
 export function aiTrouble(err) {

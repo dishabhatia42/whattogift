@@ -64,6 +64,7 @@
   .item .txt { flex: 1; min-width: 0; }
   .item .txt strong { color: var(--fg); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .txt span { font-size: 13px; color: var(--muted); }
+  .item .txt .tag-line { display: block; margin-top: 2px; font-size: 12px; }
   .off { opacity: .5; }
   .preview { width: 96px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--chip); }
   #pick-form:not([hidden]) { display: flex; }
@@ -837,10 +838,12 @@
     renderPager($("#pick-pager"), pages, pickPage, (n) => { pickPage = n; renderProducts(); $("#pick-shown").closest(".row").scrollIntoView({ block: "start", behavior: "smooth" }); });
     for (const p of shown.slice((pickPage - 1) * PICKS_PER_PAGE, pickPage * PICKS_PER_PAGE)) {
       const row = document.createElement("div"); row.className = "item" + (p.active ? "" : " off");
-      row.innerHTML = `<div class="ph"></div><div class="txt"><strong></strong><span></span></div><button type="button" data-edit>Edit</button><button type="button" data-toggle></button><button type="button" class="danger" data-del>Delete</button>`;
+      row.innerHTML = `<div class="ph"></div><div class="txt"><strong></strong><span></span><span class="tag-line"></span></div><button type="button" data-edit>Edit</button><button type="button" data-toggle></button><button type="button" class="danger" data-del>Delete</button>`;
       if (p.image) { const img = document.createElement("img"); img.src = p.image; img.alt = ""; row.firstChild.replaceWith(img); }
       $("strong", row).textContent = p.name;
       $("span", row).textContent = [p.pick !== false ? "⭐ Our pick" : "", p.board ? "📌 On the board" + (p.phone ? " + 📱 phones" : "") : "", p.price, describeTargets(p)].filter(Boolean).join(" · ");
+      // The keywords searches match it on (filled in automatically when the link is added).
+      $(".tag-line", row).textContent = (p.tags || []).length ? `🏷️ ${p.tags.join(", ")}` : "🏷️ No keywords yet: add a few so it shows up for the right interests";
       $("[data-toggle]", row).textContent = p.active ? "Hide" : "Show";
       $("[data-toggle]", row).addEventListener("click", () => save({ ...data, products: data.products.map((x) => x.id === p.id ? { ...x, active: !x.active } : x) }));
       $("[data-del]", row).addEventListener("click", () => { if (confirm(`Delete "${p.name}"?`)) save({ ...data, products: data.products.filter((x) => x.id !== p.id) }); });
