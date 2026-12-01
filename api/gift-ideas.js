@@ -88,7 +88,7 @@ const WEARABLE = /\b(kurtas?|sarees?|sari|dress(es)?|shirts?|tops?|dupattas?|leh
 // Books are personal (taste, what they've read), so for these occasions a book is suggested only
 // when the shopper picked Books or typed a reading interest. Book-themed gifts (a book lamp,
 // bookends, a book nook kit) aren't books and still show.
-const NO_BOOK_OCCASIONS = new Set(["wedding", "anniversary", "secretsanta", "diwali"]);
+const NO_BOOK_OCCASIONS = new Set(["wedding", "anniversary", "diwali"]);
 const BOOKISH_KIND = /\b(books?|novels?|paperbacks?|hardcovers?|hardbacks?|graphic novels?|comics?|fiction|non-fiction|biograph(y|ies)|memoirs?|poetry)\b/i;
 const NOT_A_BOOK = /\b(book ?nooks?|bookends?|book ?lamps?|book ?lights?|book ?holders?|book ?stands?|book ?lovers?|booklovers?|book ?marks?|book ?sleeves?|book ?covers?|colou?ring books?|sticker books?|activity books?|photo ?books?|log ?books?|notebooks?|journals?|planners?|diar(y|ies)|tote)\b/i;
 const isBook = (i, label) => {
